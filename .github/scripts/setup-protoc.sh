@@ -34,25 +34,37 @@ ZIPFILE=${LINE##* }
 PROTOC_VERSION=${ZIPFILE#protoc-}
 PROTOC_VERSION=${PROTOC_VERSION%-"${PROTOC_ARCH}".zip}
 
-curl -LO "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/${ZIPFILE}"
+# The archive directory is cached by the setup-protoc action, so we only
+# download on a cache miss.
+CACHE_DIR="$HOME/.cache/protoc"
+ARCHIVE="${CACHE_DIR}/${ZIPFILE}"
+URL="https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/${ZIPFILE}"
 
-# Verify the download before trusting it. Linux and Git Bash on Windows ship
-# sha256sum (coreutils); macOS only ships shasum.
+if [ ! -f "$ARCHIVE" ]; then
+    mkdir -p "$CACHE_DIR"
+    if ! curl -fsSL --retry 3 -o "$ARCHIVE" "$URL"; then
+        rm -f "$ARCHIVE"
+        echo "::error::Failed to download ${URL}"
+        exit 1
+    fi
+fi
+
+# Verify the archive before trusting it, even on a cache hit. Linux and Git
+# Bash on Windows ship sha256sum (coreutils); macOS only ships shasum.
 if command -v sha256sum >/dev/null 2>&1; then
-    ACTUAL=$(sha256sum "${ZIPFILE}" | awk '{print $1}')
+    ACTUAL=$(sha256sum "${ARCHIVE}" | awk '{print $1}')
 else
-    ACTUAL=$(shasum -a 256 "${ZIPFILE}" | awk '{print $1}')
+    ACTUAL=$(shasum -a 256 "${ARCHIVE}" | awk '{print $1}')
 fi
 if [ "$ACTUAL" != "$EXPECTED" ]; then
+    rm -f "$ARCHIVE"
     echo "::error::Checksum mismatch for ${ZIPFILE}: expected ${EXPECTED}, got ${ACTUAL}"
     exit 1
 fi
 
 if echo "$OS" | grep -qi "mingw\|msys\|cygwin\|windows_nt"; then
-    unzip "${ZIPFILE}" -d "$HOME/.local"
+    unzip "${ARCHIVE}" -d "$HOME/.local"
     cygpath -w "$HOME/.local/bin" >>"$GITHUB_PATH"
 else
-    sudo unzip "${ZIPFILE}" -d /usr/local
+    sudo unzip "${ARCHIVE}" -d /usr/local
 fi
-
-rm "${ZIPFILE}"
