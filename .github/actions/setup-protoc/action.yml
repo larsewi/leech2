@@ -4,6 +4,12 @@ description: Install protobuf compiler from official releases
 runs:
   using: composite
   steps:
+    - name: Cache protoc archive
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/protoc
+        key: protoc-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.protoc-checksums') }}
+
     - name: Install protobuf compiler
       shell: bash
       run: bash .github/scripts/setup-protoc.sh
