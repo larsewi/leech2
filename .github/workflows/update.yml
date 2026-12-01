@@ -59,14 +59,20 @@ jobs:
 
       - name: Update .protoc-checksums
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.latest.outputs.version }}
         run: |
+          ASSETS=$(gh api "repos/protocolbuffers/protobuf/releases/tags/v${VERSION}" \
+            --jq '.assets[] | "\(.digest) \(.name)"')
           : >.protoc-checksums
           for ARCH in linux-x86_64 linux-aarch_64 osx-x86_64 osx-aarch_64 win64; do
             FILE="protoc-${VERSION}-${ARCH}.zip"
-            curl -fsSLO "https://github.com/protocolbuffers/protobuf/releases/download/v${VERSION}/${FILE}"
-            sha256sum "${FILE}" >>.protoc-checksums
-            rm "${FILE}"
+            DIGEST=$(awk -v file="${FILE}" '$2 == file {print $1}' <<<"${ASSETS}")
+            if [[ "${DIGEST}" != sha256:* ]]; then
+              echo "::error::No SHA-256 digest for ${FILE}"
+              exit 1
+            fi
+            echo "${DIGEST#sha256:}  ${FILE}" >>.protoc-checksums
           done
 
       - name: Create pull request
