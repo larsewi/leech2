@@ -865,6 +865,59 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_csv_no_header_rejects_wrong_column_count() {
+        let config = make_config(
+            vec![
+                make_field("id", true),
+                make_field("name", false),
+                make_field("email", false),
+            ],
+            false,
+        );
+        let reader = Table::test_reader("1,Alice\n", false);
+        let err = Table::parse_csv(&config, reader).unwrap_err();
+        let msg = format!("{:#}", err);
+        assert!(
+            msg.contains("line 1: expected 3 fields but got 2"),
+            "got: {msg}"
+        );
+    }
+
+    #[test]
+    fn test_parse_csv_empty_number_or_boolean_needs_null_pattern() {
+        let fields = vec![
+            make_typed_field("id", Kind::Number, true),
+            make_typed_field("count", Kind::Number, false),
+            make_typed_field("active", Kind::Boolean, false),
+        ];
+
+        // Without a null pattern, an empty value is not a number or a boolean.
+        let config = make_config(fields.clone(), true);
+        for (csv_content, cause) in [
+            ("id,count,active\n1,,true\n", "invalid number"),
+            ("id,count,active\n1,2,\n", "invalid boolean value"),
+        ] {
+            let reader = Table::test_reader(csv_content, true);
+            let err = Table::parse_csv(&config, reader).unwrap_err();
+            let msg = format!("{:#}", err);
+            assert!(msg.contains(cause), "got: {msg}");
+        }
+
+        // A null pattern matching the empty string turns both into NULL.
+        let csv = CsvConfig {
+            null_pattern: Some(Regex::new("^$").unwrap()),
+            ..make_csv(true)
+        };
+        let config = make_config_with_csv(fields, csv);
+        let reader = Table::test_reader("id,count,active\n1,,\n", true);
+        let table = Table::parse_csv(&config, reader).unwrap();
+        assert_eq!(
+            table.records.get(&vec![Cell::Number(1.0)]),
+            Some(&vec![Cell::Null, Cell::Null])
+        );
+    }
+
+    #[test]
     fn test_parse_csv_error_names_file_line_after_multiline_field() {
         let config = make_config(
             vec![
