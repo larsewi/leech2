@@ -397,7 +397,11 @@ fn format_update(
     }
 
     let mut set_parts = Vec::new();
+    let mut seen = HashSet::new();
     for (&index, proto_value) in indices.iter().zip(update.new_value.iter()) {
+        if !seen.insert(index) {
+            bail!("changed_indices entry {} is repeated", index);
+        }
         let name = subsidiary_names.get(index as usize).ok_or_else(|| {
             anyhow!(
                 "changed_indices entry {} is out of range (table has {} subsidiary columns)",
@@ -945,6 +949,29 @@ mod tests {
         let err = patch_to_sql(&config, &patch, &[]).unwrap_err();
         let msg = format!("{:#}", err);
         assert!(msg.contains("out of range"), "got: {}", msg);
+    }
+
+    #[test]
+    fn test_patch_to_sql_rejects_repeated_changed_index() {
+        // A repeated index would set the same column twice in one UPDATE.
+        let table_config = dummy_table(&[("id", true), ("name", false)]);
+        let config = Config {
+            tables: HashMap::from([("test_table".to_string(), table_config)]),
+            ..Default::default()
+        };
+
+        let mut delta = dummy_delta(&["id"], &["name"]);
+        delta.updates.push(ProtoUpdate {
+            key: text_proto_cells(&["1"]),
+            changed_indices: vec![0, 0],
+            new_value: text_proto_cells(&["x", "y"]),
+            ..Default::default()
+        });
+        let patch = dummy_patch(HashMap::from([("test_table".to_string(), delta)]));
+
+        let err = patch_to_sql(&config, &patch, &[]).unwrap_err();
+        let msg = format!("{:#}", err);
+        assert!(msg.contains("is repeated"), "got: {}", msg);
     }
 
     /// When the wire lists subsidiary fields in a different order than the hub
