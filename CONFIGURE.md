@@ -63,7 +63,9 @@ waits for that lock before reading.
 The `[csv]` block can declare per-table regex sentinels. `null` maps matching
 cell values to SQL `NULL`. `true` / `false` override the strings recognized as
 boolean true/false (only meaningful for BOOLEAN fields). Patterns are unanchored
-(use `^...$` for exact matches).
+(use `^...$` for exact matches). Empty values are not NULL unless the `null`
+pattern matches them: a TEXT field gets an empty string, and a NUMBER or BOOLEAN
+field fails to parse.
 
 ```toml
 [tables.flags]
