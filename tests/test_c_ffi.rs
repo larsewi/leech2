@@ -1,17 +1,68 @@
+use std::env::consts::{DLL_PREFIX, DLL_SUFFIX};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
+
+use serde_json::Value;
 
 use leech2::block::Block;
 use leech2::config::Config;
 use leech2::head;
 
+const TARGET: &str = env!("LEECH2_TARGET");
+const HOST: &str = env!("LEECH2_HOST");
+const PROFILE: &str = env!("LEECH2_PROFILE");
+
 fn project_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn lib_dir() -> PathBuf {
-    project_root().join("target").join(env!("LEECH2_PROFILE"))
+/// Build the library with `cargo build` and return the directory cargo wrote
+/// it to. Cargo reports the path itself, so this holds for any target
+/// directory, target triple, profile or build-dir layout.
+fn lib_dir() -> &'static Path {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let mut cmd = Command::new(cargo);
+        cmd.args(["build", "--lib", "--message-format=json", "--manifest-path"])
+            .arg(project_root().join("Cargo.toml"));
+        if PROFILE == "release" {
+            cmd.arg("--release");
+        }
+        // Passing --target for the host would build a second copy under
+        // target/<triple>, so only cross builds pass it.
+        if TARGET != HOST {
+            cmd.args(["--target", TARGET]);
+        }
+        let output = cmd.output().expect("failed to run cargo build");
+        assert!(
+            output.status.success(),
+            "cargo build failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        let library = format!("{DLL_PREFIX}leech2{DLL_SUFFIX}");
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            let Ok(message): serde_json::Result<Value> = serde_json::from_str(line) else {
+                continue;
+            };
+            if message["reason"] != "compiler-artifact" {
+                continue;
+            }
+            let Some(filenames) = message["filenames"].as_array() else {
+                continue;
+            };
+            for filename in filenames.iter().filter_map(Value::as_str) {
+                let path = Path::new(filename);
+                if path.file_name() == Some(library.as_ref()) {
+                    let dir = path.parent().expect("library path has no parent");
+                    return dir.to_path_buf();
+                }
+            }
+        }
+        panic!("cargo build did not report {library}");
+    })
 }
 
 /// Build the test binary using the given compiler configuration.
@@ -30,8 +81,8 @@ fn build_test(cpp: bool) -> PathBuf {
     // environment, which is only set by cargo for build scripts.
     let compiler = cc::Build::new()
         .cpp(cpp)
-        .target(env!("LEECH2_TARGET"))
-        .host(env!("LEECH2_HOST"))
+        .target(TARGET)
+        .host(HOST)
         .opt_level(0)
         .get_compiler();
 
@@ -134,7 +185,7 @@ fn test_cmd(bin: &Path) -> Command {
     if cfg!(target_os = "windows") {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let mut paths = std::env::split_paths(&path).collect::<Vec<_>>();
-        paths.insert(0, lib_dir());
+        paths.insert(0, lib_dir().to_path_buf());
         cmd.env("PATH", std::env::join_paths(paths).unwrap());
     }
     cmd
