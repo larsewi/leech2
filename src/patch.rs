@@ -494,6 +494,8 @@ mod tests {
     use crate::proto::block::Delta as ProtoBlockDelta;
     use crate::proto::block::TableChange;
     use crate::proto::block::Update as ProtoBlockUpdate;
+    use crate::proto::event::Event as ProtoEvent;
+    use crate::proto::event::Events as ProtoEvents;
     use crate::proto::record::Record as ProtoRecord;
 
     fn timestamp(seconds: i64) -> Timestamp {
@@ -592,6 +594,49 @@ mod tests {
             untracked.inserts[&vec![Cell::from("1")]],
             (vec![Cell::from("Alicia")], None)
         );
+    }
+
+    /// Store a block holding one event with `message` in the `log` stream, and
+    /// return its hash.
+    fn store_block_with_event(work_dir: &Path, seconds: i64, message: &str) -> String {
+        let events = ProtoEvents {
+            field_names: vec!["message".to_string()],
+            events: vec![ProtoEvent {
+                values: text_proto_cells(&[message]),
+            }],
+        };
+        let block = Block {
+            created: Some(timestamp(seconds)),
+            events: HashMap::from([("log".to_string(), events)]),
+            ..Default::default()
+        };
+        let encoded = block.encode_to_vec();
+        let hash = utils::compute_hash(&encoded);
+        storage::store(work_dir, &hash, &encoded, 0o600, false).unwrap();
+        hash
+    }
+
+    #[test]
+    fn test_try_consolidate_keeps_events_when_a_block_fails_to_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let oldest = store_block_with_event(dir.path(), 100, "first");
+        let missing = "f".repeat(40);
+        let newest = store_block_with_event(dir.path(), 300, "third");
+
+        // Newest first, as collect_block_hashes returns them.
+        let block_hashes = vec![newest.clone(), missing, oldest.clone()];
+        let mut events = HashMap::new();
+        let result = try_consolidate(dir.path(), &block_hashes, &HashMap::new(), &mut events);
+
+        assert!(result.is_err());
+        // The blocks on both sides of the missing one keep their events,
+        // oldest first.
+        let batch_blocks: Vec<&str> = events["log"]
+            .batches
+            .iter()
+            .map(|batch| batch.block.as_str())
+            .collect();
+        assert_eq!(batch_blocks, vec![oldest.as_str(), newest.as_str()]);
     }
 
     #[test]
