@@ -273,7 +273,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
-    use crate::ffi::{FAILURE, VALUE_TEXT};
+    use crate::ffi::{FAILURE, SUCCESS, VALUE_TEXT};
 
     unsafe extern "C" fn fail_table_begin(_table: *const c_char, _usr_data: *mut c_void) -> i32 {
         FAILURE
@@ -478,5 +478,57 @@ mod tests {
 
         assert!(result.is_none());
         assert!(!loaded);
+    }
+
+    /// Count the call in the `AtomicUsize` that `usr_data` points to.
+    unsafe extern "C" fn counting_table_end(_table: *const c_char, usr_data: *mut c_void) -> i32 {
+        let calls = unsafe { &*(usr_data as *const AtomicUsize) };
+        calls.fetch_add(1, Ordering::SeqCst);
+        SUCCESS
+    }
+
+    #[test]
+    fn test_with_table_calls_table_end_when_load_fails() {
+        let table_end_calls = AtomicUsize::new(0);
+        let callbacks = Callbacks {
+            table_begin: None,
+            read_cell: None,
+            destroy_cell: None,
+            table_end: Some(counting_table_end),
+            usr_data: &table_end_calls as *const AtomicUsize as *mut c_void,
+        };
+
+        let result: Result<Option<()>> =
+            callbacks.with_table("t", &["id"], |_| bail!("load failed"));
+
+        let msg = format!("{:#}", result.unwrap_err());
+        assert!(msg.contains("load failed"), "got: {msg}");
+        assert_eq!(table_end_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn test_with_table_skips_load_and_table_end_when_table_begin_fails() {
+        let table_end_calls = AtomicUsize::new(0);
+        let callbacks = Callbacks {
+            table_begin: Some(fail_table_begin),
+            read_cell: None,
+            destroy_cell: None,
+            table_end: Some(counting_table_end),
+            usr_data: &table_end_calls as *const AtomicUsize as *mut c_void,
+        };
+
+        let mut loaded = false;
+        let result = callbacks.with_table("t", &["id"], |_| {
+            loaded = true;
+            Ok(())
+        });
+
+        let msg = format!("{:#}", result.unwrap_err());
+        assert!(
+            msg.contains("table_begin callback returned failure"),
+            "got: {msg}"
+        );
+        assert!(!loaded);
+        assert_eq!(table_end_calls.load(Ordering::SeqCst), 0);
     }
 }
