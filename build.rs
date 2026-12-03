@@ -14,8 +14,8 @@ fn main() {
         println!("cargo:rerun-if-changed={proto}");
     }
 
-    // Forward build metadata so integration tests can compile C code and find
-    // the cdylib without hard-coding paths or profiles.
+    // Forward build metadata so integration tests can build the cdylib and
+    // compile C code against it for the right target and profile.
     for var in ["TARGET", "HOST", "PROFILE"] {
         let value = std::env::var(var)
             .unwrap_or_else(|_| panic!("cargo must set environment variable {var}"));

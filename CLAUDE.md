@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **Prerequisite:** `protobuf-compiler` must be installed (`sudo apt install protobuf-compiler` / `brew install protobuf`).
 
 - **Build the Rust library:** `cargo build`
-- **Run Rust tests:** `cargo build && cargo test` (the C FFI test links against the cdylib built by `cargo build`; without it, the linker may fail with undefined references)
+- **Run Rust tests:** `cargo test` (the C FFI test builds the cdylib itself with `cargo build`)
 - **Run a single test:** `cargo test <test_name>` (e.g. `cargo test test_merge_rule5`)
 - **Format code:** `cargo fmt`, `clang-format -i`, `shfmt -w -i 4`, `prettier --write "**/*.md"`
 - **Lint:** `cargo clippy -- -D warnings`, `cppcheck --error-exitcode=1 --enable=warning,style,performance,portability`, `shellcheck`
