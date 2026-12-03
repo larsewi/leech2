@@ -154,11 +154,13 @@ fn remove_orphans(
 }
 
 /// Truncate blocks from the chain according to the configured rules
-/// (max_blocks, max_age, truncate_reported). Never deletes HEAD.
+/// (max_blocks, max_age, truncate_reported). Never deletes HEAD. Block ages
+/// are measured against `now`.
 fn truncate_chain(
     work_dir: &Path,
     config: &TruncateConfig,
     chain: &[ChainEntry],
+    now: SystemTime,
     dry_run: bool,
 ) -> Result<()> {
     let reported_pos = if config.truncate_reported {
@@ -175,9 +177,7 @@ fn truncate_chain(
     let max_blocks = config.max_blocks.map(|n| n as usize);
     // A max age reaching back further than the clock can represent leaves no
     // cutoff: no block is old enough to remove.
-    let max_age_cutoff = config
-        .max_age
-        .and_then(|max_age| SystemTime::now().checked_sub(max_age));
+    let max_age_cutoff = config.max_age.and_then(|max_age| now.checked_sub(max_age));
 
     let mut removed = 0;
     for (i, entry) in chain.iter().enumerate() {
@@ -221,13 +221,16 @@ pub fn run(work_dir: &Path, config: &TruncateConfig, mode: u32, dry_run: bool) -
     let head_hash = head::load(work_dir)?;
     let (chain, reachable) = walk_chain(work_dir, &head_hash);
     remove_orphans(work_dir, config, &reachable, dry_run)?;
-    truncate_chain(work_dir, config, &chain, dry_run)?;
+    truncate_chain(work_dir, config, &chain, SystemTime::now(), dry_run)?;
 
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -261,5 +264,35 @@ mod tests {
         assert!(!is_block_temp_file(
             "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
         ));
+    }
+
+    #[test]
+    fn test_truncate_chain_max_age() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let hour = Duration::from_secs(3600);
+        // Newest first, as walk_chain returns them. HEAD is the oldest of all
+        // to show it is kept regardless of age.
+        let ages = [("a", 3 * hour), ("b", hour / 2), ("c", 2 * hour)];
+        let mut chain = Vec::new();
+        for (letter, age) in ages {
+            let hash = letter.repeat(40);
+            fs::write(dir.path().join(&hash), b"").unwrap();
+            chain.push(ChainEntry {
+                hash,
+                created: now - age,
+            });
+        }
+        let config = TruncateConfig {
+            max_age: Some(hour),
+            ..Default::default()
+        };
+
+        truncate_chain(dir.path(), &config, &chain, now, false).unwrap();
+
+        let exists = |letter: &str| dir.path().join(letter.repeat(40)).exists();
+        assert!(exists("a"), "HEAD should be kept");
+        assert!(exists("b"), "block within max-age should be kept");
+        assert!(!exists("c"), "block past max-age should be removed");
     }
 }
