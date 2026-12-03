@@ -164,7 +164,10 @@ int main(int argc, const char *argv[]) {
   const char *const work_dir = argv[1];
 
   log_state_t log_state = {0};
-  lch_log_init(log_callback, &log_state);
+  if (lch_log_init(log_callback, &log_state) != LCH_SUCCESS) {
+    fprintf(stderr, "lch_log_init failed\n");
+    return EXIT_FAILURE;
+  }
 
   const char *version = lch_version();
   if (version == NULL || version[0] == '\0') {
@@ -281,6 +284,18 @@ int main(int argc, const char *argv[]) {
     return EXIT_FAILURE;
   }
   printf("patch head: %s\n", hash);
+
+  /* A patch from an explicit reference instead of REPORTED. */
+  lch_buffer_t head_patch = {0};
+  ret = lch_patch_create(cfg, hash, &head_patch);
+  lch_buffer_free(&head_patch);
+  if (ret == LCH_FAILURE) {
+    fprintf(stderr, "lch_patch_create from '%s' failed\n", hash);
+    lch_string_free(hash);
+    lch_buffer_free(&patch);
+    lch_deinit(cfg);
+    return EXIT_FAILURE;
+  }
   lch_string_free(hash);
 
   const lch_field_t injected[] = {

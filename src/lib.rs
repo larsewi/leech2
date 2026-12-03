@@ -465,9 +465,20 @@ pub unsafe extern "C" fn lch_buffer_free(buf: *mut FfiBuffer) {
 
 #[cfg(test)]
 mod tests {
-    use super::{FAILURE, ffi_guard, lch_events_spool, lch_log_init};
+    use std::ffi::c_char;
+
+    use prost::Message;
+
+    use super::{
+        FAILURE, SUCCESS, ffi_guard, lch_block_create, lch_buffer_free, lch_deinit,
+        lch_events_spool, lch_init, lch_log_init, lch_patch_applied, lch_patch_create,
+        lch_patch_failed, lch_patch_hash, lch_patch_to_sql, lch_string_free,
+    };
     use crate::callbacks::Callbacks;
     use crate::config::Config;
+    use crate::ffi::FfiBuffer;
+    use crate::patch::Patch;
+    use crate::utils::GENESIS_HASH;
 
     #[test]
     fn ffi_guard_passes_through_normal_returns() {
@@ -507,5 +518,72 @@ mod tests {
             ]
         };
         assert_eq!(results, [FAILURE; 3]);
+    }
+
+    #[test]
+    fn lch_init_rejects_null_work_dir() {
+        let config = unsafe { lch_init(std::ptr::null()) };
+        assert!(config.is_null());
+    }
+
+    #[test]
+    fn patch_and_block_functions_reject_null_arguments() {
+        let config = Config::default();
+        let no_config: *const Config = std::ptr::null();
+        // A well-formed patch, so that only the NULL argument can fail a call.
+        let mut encoded = Patch {
+            head: GENESIS_HASH.to_string(),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let patch = FfiBuffer {
+            data: encoded.as_mut_ptr(),
+            len: encoded.len(),
+        };
+        let mut buffer_out = FfiBuffer {
+            data: std::ptr::null_mut(),
+            len: 0,
+        };
+        let mut string_out: *mut c_char = std::ptr::null_mut();
+
+        // Each pointer argument that must not be NULL is NULL in turn, with
+        // the others valid
+        let results = unsafe {
+            [
+                lch_block_create(no_config, std::ptr::null()),
+                lch_patch_create(no_config, std::ptr::null(), &mut buffer_out),
+                lch_patch_create(&config, std::ptr::null(), std::ptr::null_mut()),
+                lch_patch_to_sql(no_config, &patch, std::ptr::null(), 0, &mut string_out),
+                lch_patch_to_sql(
+                    &config,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    0,
+                    &mut string_out,
+                ),
+                lch_patch_to_sql(&config, &patch, std::ptr::null(), 0, std::ptr::null_mut()),
+                lch_patch_hash(std::ptr::null(), &mut string_out),
+                lch_patch_hash(&patch, std::ptr::null_mut()),
+                lch_patch_applied(no_config, &patch),
+                lch_patch_applied(&config, std::ptr::null()),
+                lch_patch_failed(no_config),
+            ]
+        };
+        assert_eq!(results, [FAILURE; 11]);
+        assert!(string_out.is_null());
+        assert!(buffer_out.data.is_null());
+
+        // The same patch is accepted when nothing is NULL.
+        assert_eq!(unsafe { lch_patch_hash(&patch, &mut string_out) }, SUCCESS);
+        unsafe { lch_string_free(string_out) };
+    }
+
+    #[test]
+    fn free_functions_accept_null() {
+        unsafe {
+            lch_deinit(std::ptr::null_mut());
+            lch_buffer_free(std::ptr::null_mut());
+            lch_string_free(std::ptr::null_mut());
+        }
     }
 }
