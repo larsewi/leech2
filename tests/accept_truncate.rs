@@ -1,11 +1,16 @@
 mod common;
 
+use std::time::{Duration, SystemTime};
+
 use leech2::block::Block;
 use leech2::config::Config;
 use leech2::head;
 use leech2::patch::Patch;
 use leech2::reported;
-use leech2::utils::GENESIS_HASH;
+use leech2::storage;
+use leech2::utils::{GENESIS_HASH, compute_hash};
+use prost::Message;
+use prost_types::Timestamp;
 
 #[test]
 fn test_truncate_max_blocks() {
@@ -82,8 +87,10 @@ source = "users.csv"
     assert!(state_dir.join(&hash4).exists());
 }
 
-/// Uses max-age = "1s" so we can test age-based truncation with a short sleep,
-/// then also verify that blocks created within the age window are preserved.
+/// A block older than `max-age` is removed when the next block is created. The
+/// old block is written directly with a past creation time, so the test needs
+/// no sleep. Keeping blocks within the age window is tested in
+/// `src/truncate.rs`, where the clock is fixed.
 #[test]
 fn test_truncate_max_age() {
     let tmp = tempfile::tempdir().unwrap();
@@ -94,7 +101,7 @@ fn test_truncate_max_age() {
         "config.toml",
         r#"
 [truncate]
-max-age = "1s"
+max-age = "1m"
 
 [tables.users]
 fields = [
@@ -107,33 +114,33 @@ source = "users.csv"
 "#,
     );
 
-    common::write_csv!(work_dir, "users.csv", "1,Alice");
     let config = Config::load(work_dir).unwrap();
-    let state_dir = config.state_dir();
-    let hash1 = Block::create(&config, None).unwrap();
+    let state_dir = config.ensure_state_dir().unwrap();
 
-    // Wait for the first block to become older than 1s
-    std::thread::sleep(std::time::Duration::from_secs(2));
+    // An hour-old block at HEAD.
+    let old_block = Block {
+        parent: GENESIS_HASH.to_string(),
+        created: Some(Timestamp::from(
+            SystemTime::now() - Duration::from_secs(3600),
+        )),
+        ..Default::default()
+    };
+    let encoded = old_block.encode_to_vec();
+    let old_hash = compute_hash(&encoded);
+    storage::store(&state_dir, &old_hash, &encoded, config.file_mode, false).unwrap();
+    head::store(&state_dir, &old_hash, config.file_mode, false).unwrap();
 
-    // Create second block -- truncation should remove hash1 (older than 1s)
-    common::write_csv!(work_dir, "users.csv", "1,Alice", "2,Bob");
-    let hash2 = Block::create(&config, None).unwrap();
+    common::write_csv!(work_dir, "users.csv", "1,Alice");
+    let new_hash = Block::create(&config, None).unwrap();
 
     assert!(
-        !state_dir.join(&hash1).exists(),
+        !state_dir.join(&old_hash).exists(),
         "old block should be removed"
     );
-    assert!(state_dir.join(&hash2).exists(), "HEAD should be preserved");
-
-    // Create two more blocks quickly -- both should be preserved (within 1s window)
-    common::write_csv!(work_dir, "users.csv", "1,Alice", "2,Bob", "3,Charlie");
-    let hash3 = Block::create(&config, None).unwrap();
-
     assert!(
-        state_dir.join(&hash2).exists(),
-        "recent block should be preserved"
+        state_dir.join(&new_hash).exists(),
+        "HEAD should be preserved"
     );
-    assert!(state_dir.join(&hash3).exists(), "HEAD should be preserved");
 }
 
 /// A `max-age` reaching further back than the system clock can represent means
