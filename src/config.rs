@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, bail};
 
@@ -279,6 +279,11 @@ pub struct Config {
     /// `lch --dry-run`, never deserialized.
     #[serde(skip)]
     pub dry_run: bool,
+    /// The time this run treats as the current time, so that a block's
+    /// creation time and the truncation cutoff agree. When unset, the clock is
+    /// read at each use. CLI-only; set by `lch`, never deserialized.
+    #[serde(skip)]
+    pub timestamp: Option<SystemTime>,
 }
 
 impl Default for Config {
@@ -294,6 +299,7 @@ impl Default for Config {
             file_mode: default_file_mode(),
             dir_mode: default_dir_mode(),
             dry_run: false,
+            timestamp: None,
         }
     }
 }
@@ -807,6 +813,12 @@ impl Config {
             }
         }
         None
+    }
+
+    /// The current time for this run: `timestamp` when set, otherwise the
+    /// clock.
+    pub fn now(&self) -> SystemTime {
+        self.timestamp.unwrap_or_else(SystemTime::now)
     }
 
     /// Directory holding state files, resolved from the optional `state-dir`

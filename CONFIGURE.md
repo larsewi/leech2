@@ -246,6 +246,9 @@ truncate-reported = true  # remove blocks older than last reported (default: tru
 
 All fields are optional and independent.
 
+`max-age` is measured back from the creation time of the new block. That is
+the current time, unless `lch block create --timestamp` sets another one.
+
 By default, truncation removes orphaned blocks (i.e., on disk but not reachable
 from HEAD), as well as blocks older than the last reported position (see
 `lch_patch_applied`).

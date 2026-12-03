@@ -1,7 +1,6 @@
 mod common;
 
-use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use leech2::block::Block;
 use leech2::config::Config;
@@ -40,9 +39,13 @@ fields = [
 source = "users.csv"
 "#,
     );
-    let config = Config::load(work_dir).unwrap();
+    let mut config = Config::load(work_dir).unwrap();
+    // Blocks one minute apart, starting at 2023-11-14T22:13:20Z.
+    let block_time =
+        |minute: u64| Some(UNIX_EPOCH + Duration::from_secs(1_700_000_000 + 60 * minute));
 
     common::write_csv!(work_dir, "users.csv", "1,Alice", "2,Bob", "3,Charlie");
+    config.timestamp = block_time(0);
     let hash1 = Block::create(&config, None).unwrap();
 
     // Block 2: update Alice, insert Dave.
@@ -54,10 +57,8 @@ source = "users.csv"
         "3,Charlie",
         "4,Dave",
     );
+    config.timestamp = block_time(1);
     Block::create(&config, None).unwrap();
-
-    // Timestamps have second precision, so make block 3 land in a later second.
-    sleep(Duration::from_millis(1100));
 
     // Block 3: update Bob, insert Eve.
     common::write_csv!(
@@ -69,6 +70,7 @@ source = "users.csv"
         "4,Dave",
         "5,Eve",
     );
+    config.timestamp = block_time(2);
     Block::create(&config, None).unwrap();
 
     let patch = Patch::create(&config, &hash1).unwrap();
@@ -79,15 +81,12 @@ source = "users.csv"
     let block3_insert = change_timestamp_on_line(&sql, "VALUES (5, 'Eve'");
     let block3_update = change_timestamp_on_line(&sql, "SET \"name\" = 'Robert'");
 
-    assert_eq!(block2_insert, block2_update);
-    assert_eq!(block3_insert, block3_update);
-    assert_ne!(block2_insert, block3_insert);
+    // Each change carries the creation time of the block that made it.
+    assert_eq!(block2_insert, "2023-11-14T22:14:20Z");
+    assert_eq!(block2_update, "2023-11-14T22:14:20Z");
+    assert_eq!(block3_insert, "2023-11-14T22:15:20Z");
+    assert_eq!(block3_update, "2023-11-14T22:15:20Z");
 
     // Block 3 is HEAD, so its time is the patch's creation time.
-    let head_created = patch.created.unwrap();
-    let expected = chrono::DateTime::from_timestamp(head_created.seconds, 0)
-        .unwrap()
-        .format("%Y-%m-%dT%H:%M:%SZ")
-        .to_string();
-    assert_eq!(block3_insert, expected);
+    assert_eq!(patch.created.unwrap().seconds, 1_700_000_120);
 }

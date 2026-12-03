@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::path::Path;
-use std::time::SystemTime;
 
 use anyhow::{Context, Result, bail};
 use prost::Message;
@@ -130,7 +129,9 @@ impl Block {
             (parent_hash, previous_state)
         };
 
-        let created: Timestamp = SystemTime::now().into();
+        // One time for the block and the truncation cutoff.
+        let now = config.now();
+        let created: Timestamp = now.into();
 
         let payload = if let Some(previous_state) = previous_state {
             let mut payload = HashMap::new();
@@ -162,7 +163,8 @@ impl Block {
 
         // In dry-run this reports what truncation would remove; otherwise it
         // does the real cleanup.
-        if let Err(e) = truncate::run(&state_dir, &config.truncate, file_mode, config.dry_run) {
+        if let Err(e) = truncate::run(&state_dir, &config.truncate, now, file_mode, config.dry_run)
+        {
             log::warn!("Truncation failed: {:#}", e);
         }
 

@@ -54,7 +54,13 @@ pub enum Cmd {
 #[derive(Subcommand)]
 pub enum BlockCmd {
     /// Create a new block from current state
-    Create,
+    Create {
+        /// Use <SECONDS> since the Unix epoch as the block's creation time
+        /// instead of the current time, e.g. "$(date -d '1 day ago' +%s)".
+        /// Truncation measures block ages from this time too
+        #[arg(long, value_name = "SECONDS")]
+        timestamp: Option<u64>,
+    },
     /// Show the full contents of a block
     Show {
         /// Block hash prefix [default: HEAD]

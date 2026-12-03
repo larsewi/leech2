@@ -1,6 +1,7 @@
 use std::io::{ErrorKind, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, ExitCode, Stdio};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
@@ -113,6 +114,19 @@ fn cmd_init(work_dir: &Path, dry_run: bool) -> Result<()> {
 
     print_stdout(&format!("Initialized {}", work_dir.display()))?;
     Ok(())
+}
+
+/// The time a new block is created at: `seconds` since the Unix epoch when
+/// given, otherwise the current time. Read once, so the whole command uses
+/// the same time.
+fn block_time(seconds: Option<u64>) -> Result<SystemTime> {
+    let Some(seconds) = seconds else {
+        return Ok(SystemTime::now());
+    };
+    let Some(time) = UNIX_EPOCH.checked_add(Duration::from_secs(seconds)) else {
+        bail!("timestamp {} is out of range", seconds);
+    };
+    Ok(time)
 }
 
 fn cmd_block_create(config: &Config) -> Result<()> {
@@ -391,7 +405,10 @@ fn run(cli: Cli) -> Result<()> {
             let mut config = Config::load(&work_dir)?;
             config.dry_run = cli.dry_run;
             match command {
-                BlockCmd::Create => cmd_block_create(&config)?,
+                BlockCmd::Create { timestamp } => {
+                    config.timestamp = Some(block_time(*timestamp)?);
+                    cmd_block_create(&config)?;
+                }
                 BlockCmd::Show { reference, n } => {
                     let output = cmd_block_show(&config, reference.as_deref(), *n)?;
                     print_with_pager(&output)?;
@@ -530,5 +547,17 @@ mod tests {
         assert!(!work_dir.path().join("config.toml").exists());
         let csv = std::fs::read_to_string(work_dir.path().join("products.csv")).unwrap();
         assert_eq!(csv, "mine");
+    }
+
+    #[test]
+    fn block_time_from_epoch_seconds() {
+        let time = block_time(Some(1_700_000_000)).unwrap();
+        assert_eq!(time, UNIX_EPOCH + Duration::from_secs(1_700_000_000));
+    }
+
+    #[test]
+    fn block_time_rejects_out_of_range_seconds() {
+        let err = block_time(Some(u64::MAX)).unwrap_err();
+        assert!(err.to_string().contains("out of range"), "got: {err}");
     }
 }

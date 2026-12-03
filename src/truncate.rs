@@ -212,8 +212,15 @@ fn truncate_chain(
 
 /// Run a single truncation pass under an exclusive lock on the state
 /// directory. Waits until the lock is available; serializes against every
-/// other operation on the state directory.
-pub fn run(work_dir: &Path, config: &TruncateConfig, mode: u32, dry_run: bool) -> Result<()> {
+/// other operation on the state directory. Block ages are measured against
+/// `now`.
+pub fn run(
+    work_dir: &Path,
+    config: &TruncateConfig,
+    now: SystemTime,
+    mode: u32,
+    dry_run: bool,
+) -> Result<()> {
     // Take the lock even in dry-run so the reported preview reflects a
     // consistent chain.
     let _lock = storage::lock(work_dir, true, mode)?;
@@ -221,7 +228,7 @@ pub fn run(work_dir: &Path, config: &TruncateConfig, mode: u32, dry_run: bool) -
     let head_hash = head::load(work_dir)?;
     let (chain, reachable) = walk_chain(work_dir, &head_hash);
     remove_orphans(work_dir, config, &reachable, dry_run)?;
-    truncate_chain(work_dir, config, &chain, SystemTime::now(), dry_run)?;
+    truncate_chain(work_dir, config, &chain, now, dry_run)?;
 
     Ok(())
 }
