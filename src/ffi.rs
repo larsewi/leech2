@@ -287,6 +287,49 @@ mod tests {
         }
     }
 
+    fn text_cell(text: *const c_char) -> FfiCell {
+        FfiCell {
+            kind: VALUE_TEXT,
+            payload: FfiCellPayload { text },
+        }
+    }
+
+    #[test]
+    fn test_cell_from_ffi_rejects_invalid_cells() {
+        let unknown_kind = FfiCell {
+            kind: 99,
+            payload: FfiCellPayload { number: 0.0 },
+        };
+        let null_text = text_cell(std::ptr::null());
+        let invalid_utf8 = text_cell(c"\xff".as_ptr());
+
+        for (label, cell) in [
+            ("unknown kind", unknown_kind),
+            ("NULL text", null_text),
+            ("invalid UTF-8", invalid_utf8),
+        ] {
+            let cell = unsafe { cell_from_ffi("test", &cell) };
+            assert_eq!(cell, None, "{label}");
+        }
+    }
+
+    #[test]
+    fn test_injected_fields_from_ffi_rejects_null_pointers() {
+        // A NULL array is fine when there are no fields to read.
+        let fields = unsafe { injected_fields_from_ffi("test", std::ptr::null(), 0) };
+        assert_eq!(fields.map(|fields| fields.len()), Some(0));
+
+        let fields = unsafe { injected_fields_from_ffi("test", std::ptr::null(), 1) };
+        assert!(fields.is_none(), "NULL array with a count");
+
+        let unnamed = FfiField {
+            name: std::ptr::null(),
+            value: text_cell(c"value".as_ptr()),
+        };
+        let fields = unsafe { injected_fields_from_ffi("test", &unnamed, 1) };
+        assert!(fields.is_none(), "NULL field name");
+    }
+
     #[test]
     fn test_panic_message() {
         let literal = std::panic::catch_unwind(|| panic!("literal")).unwrap_err();
