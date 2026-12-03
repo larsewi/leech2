@@ -901,8 +901,9 @@ mod tests {
             .inserts
             .insert(text_cells(&["3"]), (text_cells(&["Charles"]), None));
 
-        let merged_delta = parent_delta.merge(child_delta, None);
-        assert!(merged_delta.is_err());
+        let err = parent_delta.merge(child_delta, None).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("rule 5"), "got: {msg}");
     }
 
     // Rule 6a: insert then delete with matching value -> cancels out
@@ -1057,8 +1058,9 @@ mod tests {
             .deletes
             .insert(text_cells(&["2"]), (text_cells(&["Bob"]), None));
 
-        let merged_delta = parent_delta.merge(child_delta, None);
-        assert!(merged_delta.is_err());
+        let err = parent_delta.merge(child_delta, None).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("rule 10"), "got: {msg}");
     }
 
     // Rule 11: delete then update -> error
@@ -1074,8 +1076,9 @@ mod tests {
             (text_cells(&["Bob"]), text_cells(&["Robert"]), None),
         );
 
-        let merged_delta = parent_delta.merge(child_delta, None);
-        assert!(merged_delta.is_err());
+        let err = parent_delta.merge(child_delta, None).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("rule 11"), "got: {msg}");
     }
 
     // Rule 12: parent update, no child -> update stays
@@ -1109,8 +1112,9 @@ mod tests {
             .inserts
             .insert(text_cells(&["1"]), (text_cells(&["Alice"]), None));
 
-        let merged_delta = parent_delta.merge(child_delta, None);
-        assert!(merged_delta.is_err());
+        let err = parent_delta.merge(child_delta, None).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("rule 13"), "got: {msg}");
     }
 
     // Rule 14a: update then delete with matching value -> delete(old)
@@ -1150,8 +1154,9 @@ mod tests {
             .deletes
             .insert(text_cells(&["1"]), (text_cells(&["Alice"]), None));
 
-        let merged_delta = parent_delta.merge(child_delta, None);
-        assert!(merged_delta.is_err());
+        let err = parent_delta.merge(child_delta, None).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("rule 14b"), "got: {msg}");
     }
 
     // Rule 15b: parent A->B then child B->A cancels, no record remains.
