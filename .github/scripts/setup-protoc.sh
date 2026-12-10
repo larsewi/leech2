@@ -63,7 +63,7 @@ if [ "$ACTUAL" != "$EXPECTED" ]; then
 fi
 
 if echo "$OS" | grep -qi "mingw\|msys\|cygwin\|windows_nt"; then
-    unzip "${ARCHIVE}" -d "$HOME/.local"
+    7z x -y "$(cygpath -w "${ARCHIVE}")" -o"$(cygpath -w "$HOME/.local")"
     cygpath -w "$HOME/.local/bin" >>"$GITHUB_PATH"
 else
     sudo unzip "${ARCHIVE}" -d /usr/local
