@@ -45,9 +45,23 @@ const INIT_CSV_TEMPLATE: &str = "id,name,price\n\
                                  2,Mouse,34.50\n\
                                  3,Monitor,249.95\n";
 
-fn work_dir(cli: &Cli) -> PathBuf {
-    let base = cli.directory.clone().unwrap_or_else(|| PathBuf::from("."));
-    base.join(LEECH2_DIR)
+fn base_dir(cli: &Cli) -> PathBuf {
+    cli.directory.clone().unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Find the nearest `.leech2` directory in `base` or one of its parents, so
+/// that commands also work from inside a work directory. Falls back to
+/// `base/.leech2` when there is none.
+fn find_work_dir(base: &Path) -> Result<PathBuf> {
+    let absolute = std::path::absolute(base)
+        .with_context(|| format!("failed to resolve '{}'", base.display()))?;
+    for dir in absolute.ancestors() {
+        let candidate = dir.join(LEECH2_DIR);
+        if candidate.is_dir() {
+            return Ok(candidate);
+        }
+    }
+    Ok(base.join(LEECH2_DIR))
 }
 
 fn resolve_ref(
@@ -397,12 +411,17 @@ fn print_with_pager(content: &str) -> Result<()> {
 }
 
 fn run(cli: Cli) -> Result<()> {
-    let work_dir = work_dir(&cli);
+    let base = base_dir(&cli);
+    // A closure, so commands that don't need a config don't search for one.
+    let load_config = || -> Result<Config> {
+        let work_dir = find_work_dir(&base)?;
+        Config::load(&work_dir)
+    };
 
     match &cli.command {
-        Cmd::Init => cmd_init(&work_dir, cli.dry_run)?,
+        Cmd::Init => cmd_init(&base.join(LEECH2_DIR), cli.dry_run)?,
         Cmd::Block { command } => {
-            let mut config = Config::load(&work_dir)?;
+            let mut config = load_config()?;
             config.dry_run = cli.dry_run;
             match command {
                 BlockCmd::Create { timestamp } => {
@@ -420,7 +439,7 @@ fn run(cli: Cli) -> Result<()> {
             }
         }
         Cmd::Patch { command } => {
-            let mut config = Config::load(&work_dir)?;
+            let mut config = load_config()?;
             config.dry_run = cli.dry_run;
             match command {
                 PatchCmd::Create { reference, n } => {
@@ -443,7 +462,7 @@ fn run(cli: Cli) -> Result<()> {
             }
         }
         Cmd::State { command } => {
-            let config = Config::load(&work_dir)?;
+            let config = load_config()?;
             match command {
                 StateCmd::Show => {
                     let output = cmd_state_show(&config)?;
@@ -452,13 +471,13 @@ fn run(cli: Cli) -> Result<()> {
             }
         }
         Cmd::Stats { command } => {
-            let config = Config::load(&work_dir)?;
+            let config = load_config()?;
             match command {
                 StatsCmd::Show => cmd_stats_show(&config)?,
             }
         }
         Cmd::Spool { command } => {
-            let config = Config::load(&work_dir)?;
+            let config = load_config()?;
             match command {
                 SpoolCmd::Show => {
                     let output = cmd_spool_show(&config)?;
@@ -553,6 +572,25 @@ mod tests {
     fn block_time_from_epoch_seconds() {
         let time = block_time(Some(1_700_000_000)).unwrap();
         assert_eq!(time, UNIX_EPOCH + Duration::from_secs(1_700_000_000));
+    }
+
+    #[test]
+    fn find_work_dir_from_inside_work_dir() {
+        let parent = tempfile::tempdir().unwrap();
+        let work_dir = parent.path().join(LEECH2_DIR);
+        std::fs::create_dir(&work_dir).unwrap();
+
+        assert_eq!(find_work_dir(&work_dir).unwrap(), work_dir);
+    }
+
+    #[test]
+    fn find_work_dir_from_nested_subdirectory() {
+        let parent = tempfile::tempdir().unwrap();
+        let work_dir = parent.path().join(LEECH2_DIR);
+        let nested = work_dir.join("state").join("spool");
+        std::fs::create_dir_all(&nested).unwrap();
+
+        assert_eq!(find_work_dir(&nested).unwrap(), work_dir);
     }
 
     #[test]
