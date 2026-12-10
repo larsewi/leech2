@@ -1,8 +1,9 @@
 # Configuration
 
-The configuration lives in either `config.{toml,json}`. The CLI tool currently
-expects this file to be inside a `.leech2/` directory in the current working
-directory (this may change). The C API does not care.
+The configuration lives in `config.{toml,json}`. The CLI tool expects this file
+to be inside a `.leech2/` directory. It uses the nearest one found in the
+current working directory or its parents, so it also works from inside the
+`.leech2/` directory itself. The C API does not care.
 
 ## Tables
 
