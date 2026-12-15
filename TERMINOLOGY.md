@@ -226,7 +226,7 @@ after each block creation. The chain stays valid because patches start from
 ### Agent
 
 An application that creates blocks and produces patches. Runs on the data-source
-side, reading CSV files and building the block chain.
+side, reading tables and building the block chain.
 
 ### Hub
 
