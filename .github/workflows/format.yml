@@ -2,7 +2,7 @@ name: Format
 
 on:
   schedule:
-    - cron: "0 9 * * 0" # Every Sunday at 09:00 UTC
+    - cron: "0 6 * * 0" # Every Saturday at 00:00 UTC
   workflow_dispatch: # Allows manual triggering
 
 jobs:
