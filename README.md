@@ -17,10 +17,8 @@ leech2 ships as both a Rust library with a C-compatible FFI and a CLI tool.
 brew install larsewi/tap/leech2
 ```
 
-On Linux and Windows, grab a package from the
-[releases](https://github.com/larsewi/leech2/releases): a `.deb` or `.rpm` for
-Linux, an `.msi` for Windows. Nothing below is needed to install a package; the
-build dependencies only matter if you build from source.
+On Linux and Windows, grab a package from the [releases](https://github.com/larsewi/leech2/releases).
+Nothing below is needed to install a package; the build dependencies only matter if you build from source.
 
 ## Upgrading
 
