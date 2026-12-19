@@ -41,8 +41,8 @@ toml = "1.2.3"
 zstd = "0.14.5"
 
 [dev-dependencies]
-cc = "1.14.0"
-ctor = "1.0.14"
+cc = "1.15.0"
+ctor = "1.0.15"
 rand = "0.10.5"
 tempfile = "3.27.0"
 
